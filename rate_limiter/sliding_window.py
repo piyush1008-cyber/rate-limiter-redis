@@ -17,7 +17,10 @@ class SlidingWindowLimiter(BaseRateLimiter):
         self._lock = Lock()
 
     def is_allowed(self, key: str, max_requests: int, window_seconds: int) -> Tuple[bool, int, int]:
-        now = time.time()
+        if max_requests <= 0 or window_seconds <= 0:
+            raise ValueError("max_requests and window_seconds must be positive integers.")
+
+        now = time.monotonic()
         window_start = now - window_seconds
 
         with self._lock:

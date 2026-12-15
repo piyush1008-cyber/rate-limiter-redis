@@ -12,6 +12,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     Injects RFC compliant rate limit headers on all responses.
     """
 
+    _ALGORITHMS = {
+        "sliding_window": SlidingWindowLimiter,
+        "token_bucket": TokenBucketLimiter,
+    }
+
     def __init__(
         self,
         app,
@@ -21,14 +26,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         key_func: Optional[Callable[[Request], str]] = None
     ):
         super().__init__(app)
+        if algorithm not in self._ALGORITHMS:
+            raise ValueError(f"Unsupported rate limiting algorithm: '{algorithm}'")
+
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self.key_func = key_func or self._default_client_key
-
-        if algorithm == "token_bucket":
-            self.limiter = TokenBucketLimiter()
-        else:
-            self.limiter = SlidingWindowLimiter()
+        self.limiter = self._ALGORITHMS[algorithm]()
 
     @staticmethod
     def _default_client_key(request: Request) -> str:

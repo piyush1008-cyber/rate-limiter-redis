@@ -80,3 +80,41 @@ def test_fastapi_middleware_enforcement():
     for _ in range(5):
         res_health = client.get("/health")
         assert res_health.status_code == 200
+
+
+def test_token_bucket_refill_and_reset():
+    limiter = TokenBucketLimiter()
+    key = "bucket_refill_user"
+    assert limiter.is_allowed(key, 1, 1)[0] is True
+    assert limiter.is_allowed(key, 1, 1)[0] is False
+
+    # Reset clears bucket immediately
+    limiter.reset(key)
+    assert limiter.is_allowed(key, 1, 1)[0] is True
+
+    # Monotonic refill restores a token after window
+    time.sleep(1.05)
+    assert limiter.is_allowed(key, 1, 1)[0] is True
+
+    with pytest.raises(ValueError):
+        limiter.is_allowed(key, 0, 10)
+
+
+def test_middleware_token_bucket_forwarded_ip_isolation():
+    app = FastAPI()
+    app.add_middleware(RateLimitMiddleware, max_requests=2, window_seconds=5, algorithm="token_bucket")
+
+    @app.get("/ping")
+    def ping():
+        return {"pong": True}
+
+    client = TestClient(app)
+    assert client.get("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 200
+    assert client.get("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 200
+    assert client.get("/ping", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 429
+
+    # Distinct client IP maintains an independent quota
+    assert client.get("/ping", headers={"X-Forwarded-For": "198.51.100.20"}).status_code == 200
+
+    with pytest.raises(ValueError):
+        RateLimitMiddleware(app, algorithm="unknown_algo")
